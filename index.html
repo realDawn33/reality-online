@@ -369,7 +369,6 @@
   .qv-bar { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
   #tacticalViewport .hud-overlay-log { max-width:36%; max-height:70px; } #tacticalViewport .hud-overlay-boss { max-width:34%; } .hud-mining-pill { display:none; }
   @media (max-width:700px) { #tacticalViewport .hud-overlay-log, #tacticalViewport .hud-overlay-boss > div:last-child { display:none; } }
-  /* 가독성: 색은 '누를 것(파랑)'과 '위험(빨강)'에만 */
   :root, [data-theme="jarvis"] { --bg-base:#111418; --bg-grad:#111418; --bg-panel:#1a1e24; --bg-card:#222730; --accent:#7ab8ff; --accent-soft:rgba(122,184,255,.14); --border-glow:#39404c; --text-main:#f2f4f7; --text-dim:#b4bcc8; }
   * { text-shadow:none !important; }
   .panel, .top-hud, .char-showcase, .equip-slot-card, .arc-reactor { box-shadow:none !important; }
@@ -603,7 +602,6 @@
             </div>
             <div id="calendarList"></div>
           </div>
-          
         </div>
       </div>
       <div class="panel" style="margin-top:12px;">
@@ -915,7 +913,6 @@
   </main>
 </div>
 
-<!-- MODALS -->
 <div class="modal-backdrop" id="questEditModal">
   <div class="modal-box" style="max-width:460px;">
     <div class="panel-title">
@@ -2105,7 +2102,6 @@ toggleQuestDone = id => {
   if (q && q.done) dk(`【시나리오 클리어】 ${q.title}<br>보상 ${won(q.reward)} · +${q.exp} EXP 지급!`);
 };
 
-// [이름, 인식어, 단위당 원, 스탯, 단위당 상승, 하루 한도, 단위]
 const DEEDS = [
   ['청소', /청소/, 200, 'VIT', 0.02, 2, '회'], ['설거지', /설거지/, 200, 'VIT', 0.01, 3, '회'], ['빨래', /빨래|세탁/, 200, 'VIT', 0.01, 2, '회'],
   ['팔굽혀펴기', /팔굽|푸시업|푸쉬업/, 5, 'STR', 0.002, 100, '개'], ['스쿼트', /스쿼트/, 3, 'STR', 0.001, 200, '개'],
@@ -2244,7 +2240,6 @@ function parseSymbol(token) {
   let t = token.trim().toUpperCase(); if (/^\d[0-9A-Z]{5}$/.test(t)) t = 'KRX:' + t;
   if (!/^([A-Z0-9_]+:)?[A-Z0-9._\-]+!?$/.test(t)) return null;
   const [ex, code] = t.includes(':') ? t.split(':') : ['', t];
-  // 토스에서 조회할 수 없는 거래소는 접두사까지 코드로 써서 구분
   const sym = ['', 'KRX', 'NASDAQ', 'NYSE', 'AMEX'].includes(ex) ? code : t;
   return { sym, tv: t, cur: ex === 'KRX' ? 'KRW' : 'USD' };
 }
@@ -2384,7 +2379,6 @@ askJarvis = () => {
   if (cmd === '공지') { input.value = ''; forcedCh = 'notice'; logJarvis(`📌 ${esc(text)}`); forcedCh = null; return; }
   const whisper = ['귓속말', '귓', 'w'].includes(cmd) || (!cmd && chatTabs()[chatTab].ch.join() === 'whisper');
   replyCh = whisper ? 'whisper' : 'say';
-  // 보낸 말이 보이지 않는 탭에 있으면 전체 탭으로 이동
   if (!chatTabs()[chatTab].ch.includes(replyCh)) showChatTab(0);
   input.value = text; baseAskTabs(); replyCh = null;
 };
@@ -2443,7 +2437,6 @@ function parseWon(text) {
   for (const [, n, , u] of t.matchAll(/(\d+(\.\d+)?)(억|천만|백만|만|천)?/g)) { sum += n * (eok && u === '천' ? 1e7 : unit[u] || 1); if (u === '억') eok = true; }
   return Math.round(sum);
 }
-// 게임용 간이 계산 (1주택, 85㎡ 이하 기준)
 function buyTax(e) {
   if (e.deal !== '매매') return 0;
   if (!isHome(e)) return Math.round(e.price * 0.046);
@@ -2597,7 +2590,6 @@ function buildMobile() {
   }, 30);
 }
 
-// === FIREBASE REALTIME DATABASE CLOUD SYNC ===
 const DEFAULT_CLOUD_CFG = {
   url: 'https://reality-architect-65de3-default-rtdb.asia-southeast1.firebasedatabase.app',
   room: 'dawn-secret-room'
@@ -2614,12 +2606,38 @@ function setCloudBadge(text, cls = 'badge-green') {
   if (el) { el.textContent = text; el.className = 'badge ' + cls; }
 }
 let cloudPushTimer = null, lastCloudStamp = 0, cloudApplying = false, cloudStream = null, cloudReady = false;
+function sanitizeForFirebase(obj) {
+  if (Array.isArray(obj)) return obj.map(sanitizeForFirebase);
+  if (obj && typeof obj === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === undefined) continue;
+      const safeKey = String(k).replace(/\./g, '_DOT_').replace(/[#$/\[\]]/g, '_');
+      out[safeKey] = sanitizeForFirebase(v);
+    }
+    return out;
+  }
+  return obj;
+}
+function restoreFromFirebase(obj) {
+  if (Array.isArray(obj)) return obj.map(restoreFromFirebase);
+  if (obj && typeof obj === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+      const origKey = String(k).replace(/_DOT_/g, '.');
+      out[origKey] = restoreFromFirebase(v);
+    }
+    return out;
+  }
+  return obj;
+}
 function endpointOf() {
   const cfg = getCloudConfig();
   if (!cfg.url || !cfg.room) return '';
   return `${cfg.url}/${encodeURIComponent(cfg.room)}.json`;
 }
 function applyRemoteState(remote, silent = false) {
+  remote = restoreFromFirebase(remote);
   if (!remote || typeof remote !== 'object' || typeof remote.krw !== 'number' || !remote.stats) return false;
   cloudApplying = true;
   try {
@@ -2635,7 +2653,7 @@ function applyRemoteState(remote, silent = false) {
     if (state.posts) portalPosts = state.posts;
     if (state.auctions) liveAuctions = state.auctions;
     document.body.setAttribute('data-theme', state.theme || 'jarvis');
-  if (document.getElementById('hudThemeSelect')) document.getElementById('hudThemeSelect').value = state.theme || 'jarvis';
+    if (document.getElementById('hudThemeSelect')) document.getElementById('hudThemeSelect').value = state.theme || 'jarvis';
     applyHq();
     renderMicroQuestBar();
     renderQuests();
@@ -2672,18 +2690,23 @@ async function pushCloudState(manual = false) {
   let status = 0;
   try {
     setCloudBadge('🔄 클라우드 저장 중...', 'badge-amber');
-    const payload = structuredClone(state);
-    delete payload.tossClientId;
-    delete payload.tossSecret;
-    payload.updatedAt = state.updatedAt || Date.now();
-    lastCloudStamp = payload.updatedAt;
+    const rawPayload = structuredClone(state);
+    delete rawPayload.tossClientId;
+    delete rawPayload.tossSecret;
+    rawPayload.updatedAt = state.updatedAt || Date.now();
+    lastCloudStamp = rawPayload.updatedAt;
+    const payload = sanitizeForFirebase(rawPayload);
     const res = await fetch(ep, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
     status = res.status;
-    if (!res.ok) throw new Error('HTTP ' + status);
+    if (!res.ok) {
+      let detail = '';
+      try { const errJson = await res.json(); if (errJson && errJson.error) detail = ' (' + errJson.error + ')'; } catch (_) {}
+      throw new Error('HTTP ' + status + detail);
+    }
     cloudReady = true;
     setCloudBadge('🟢 클라우드 동기화됨 (' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ')', 'badge-green');
     if (manual) logJarvis('☁ 현재 기기 데이터를 클라우드에 강제 업로드했습니다.', '#34d399');
@@ -2772,7 +2795,9 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btnGen2dAvatar').textContent = '🖼 아바타 이미지 적용';
   document.getElementById('btnGen2dBattle').textContent = '🖼 전장 배경 적용';
   setInterval(resetByDate, 60000); setInterval(simulateCommunity, 12000); setInterval(fetchRealWorldNewsAndGenerate, 600000);
-  applyUiTheme(state.theme || 'jarvis'); rotateBlackMarket(); renderMicroQuestBar(); renderQuests();
+  document.body.setAttribute('data-theme', state.theme || 'jarvis');
+  if (document.getElementById('hudThemeSelect')) document.getElementById('hudThemeSelect').value = state.theme || 'jarvis';
+  rotateBlackMarket(); renderMicroQuestBar(); renderQuests();
   renderCalendarEvents(); renderTraitsTab(); renderZoneBar(); renderPortalView(); renderBattleScene();
   updateBattleHud(); updateHUD(); updateLiveClocks(); fetchRealWorldNewsAndGenerate(); startAutonomousEngine(); startCloudRealtimeSync();
 });
